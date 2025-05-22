@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./
+      dockerfile: ./demo-trading-backend/Dockerfile
+    container_name: exchange-vault-backend
+    ports:
+      - "3000:3000"
+    environment:
+      - RUST_LOG=info
+      - VERTEX_ADDRESS_0=${VERTEX_ADDRESS_0}
+      - VERTEX_API_KEY_0=${VERTEX_API_KEY_0}
+      - VERTEX_ADDRESS_1=${VERTEX_ADDRESS_1}
+      - VERTEX_API_KEY_1=${VERTEX_API_KEY_1}
+      - VERTEX_ADDRESS_2=${VERTEX_ADDRESS_2}
+      - VERTEX_API_KEY_2=${VERTEX_API_KEY_2}
+    networks:
+      - exchange-vault-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - NPM_TOKEN=${NPM_TOKEN}
+        - BACKEND_URL=http://localhost:3000
+    container_name: exchange-vault-frontend
+    ports:
+      - "8080:8080"
+    depends_on:
+      - backend
+    networks:
+      - exchange-vault-network
+
+networks:
+  exchange-vault-network:
+    driver: bridge

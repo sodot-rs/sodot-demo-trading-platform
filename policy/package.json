@@ -1,0 +1,18 @@
+{
+    "name": "demo-policy",
+    "version": "1.0.0",
+    "description": "A demo policy rule for exchange vault policies",
+    "main": "check-order-rule.js",
+    "scripts": {
+        "start": "node check-order-rule.js",
+        "test": "echo \"No tests specified\" && exit 0"
+    },
+    "keywords": [],
+    "author": "",
+    "license": "UNLICENSED",
+    "dependencies": {
+        "express": "^5.1.0",
+        "jsonwebtoken": "^9.0.2",
+        "dotenv": "^16.5.0"
+    }
+}

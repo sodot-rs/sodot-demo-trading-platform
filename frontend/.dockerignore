@@ -1,0 +1,56 @@
+# Environment files
+.env
+.env.*
+.env.local
+.env.development
+.env.test
+.env.production
+
+# Node modules and build artifacts
+node_modules
+**/node_modules
+target
+**/target
+npm-debug.log
+yarn-debug.log
+yarn-error.log
+.pnpm-debug.log
+dist
+build
+coverage
+
+# Development tools and configurations
+.git
+.github
+.gitignore
+.vscode
+.idea
+*.sublime-*
+.eslintrc*
+.prettierrc*
+.stylelintrc*
+jest.config.js
+*.test.js
+*.spec.js
+**/__tests__
+**/__mocks__
+
+# Docker files
+Dockerfile*
+docker-compose*
+.dockerignore
+
+# Documentation and unnecessary files
+README.md
+CHANGELOG.md
+docs
+*.md
+LICENSE
+.DS_Store
+thumbs.db
+
+# Temporary files
+tmp
+temp
+*.log
+logs
