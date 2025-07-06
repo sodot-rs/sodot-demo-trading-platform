@@ -19,7 +19,7 @@ use std::{fmt::Debug, num::NonZeroU16};
 use tracing::info;
 
 use crate::{
-    api_client::VertexApiClient,
+    api_client::{SignerType, VertexApiClient},
     errors::VertexSdkError,
     types::{HostAddress, KeyIdent, KeygenId, Message, ResourceName, SystemRole, User, UUID},
 };
@@ -185,6 +185,35 @@ impl Vertex {
         Ok(())
     }
 
+    pub async fn derive_pubkey(
+        &self,
+        key_name: ResourceName,
+        derivation_path: Vec<u32>,
+    ) -> Result<String, VertexSdkError> {
+        self.api_client
+            .ed25519_derive_pubkey(key_name, derivation_path)
+            .await
+            .map_err(|e| VertexSdkError::ApiClientError(e.to_string()))
+    }
+
+    pub async fn keygen(
+        &self,
+        key_name: ResourceName,
+        num_parties: NonZeroU16,
+        threshold: NonZeroU16,
+        cluster_name: ResourceName,
+        room_uuid: UUID,
+    ) -> Result<KeygenId, VertexSdkError> {
+        if self.active_user.is_none() {
+            return Err(VertexSdkError::UserNotAssigned);
+        }
+
+        self.api_client
+            .ed25519_keygen(room_uuid, num_parties, threshold, cluster_name, key_name)
+            .await
+            .map_err(|e| VertexSdkError::ApiClientError(e.to_string()))
+    }
+
     pub async fn list_vertices(&self) -> Result<Vec<String>, VertexSdkError> {
         self.api_client.list_vertices().await
     }
@@ -195,15 +224,36 @@ impl Vertex {
 
     pub async fn sign(
         &self,
+        signer_type: SignerType,
         key_ident: KeyIdent,
         msg: Message,
         room_uuid: UUID,
     ) -> Result<Vec<u8>, VertexSdkError> {
         let signature = self
             .api_client
-            .hmac_sign_message(key_ident, msg, room_uuid)
+            .sign_message(signer_type, key_ident, msg, room_uuid)
             .await?;
         Ok(signature)
+    }
+
+    pub async fn hmac_sign(
+        &self,
+        key_ident: KeyIdent,
+        msg: Message,
+        room_uuid: UUID,
+    ) -> Result<Vec<u8>, VertexSdkError> {
+        self.sign(SignerType::HmacSha256, key_ident, msg, room_uuid)
+            .await
+    }
+
+    pub async fn ed25519_sign(
+        &self,
+        key_ident: KeyIdent,
+        msg: Message,
+        room_uuid: UUID,
+    ) -> Result<Vec<u8>, VertexSdkError> {
+        self.sign(SignerType::Ed25519, key_ident, msg, room_uuid)
+            .await
     }
 
     #[tracing::instrument(skip(self), err)]

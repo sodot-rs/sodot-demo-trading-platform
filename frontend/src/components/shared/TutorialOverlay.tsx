@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import { useTutorial } from "@/components/context/TutorialContext";
 
 export interface TutorialStep {
@@ -23,8 +23,14 @@ export default function TutorialOverlay({
   showFinishButton = true,
   minStep = 0,
 }: TutorialOverlayProps) {
-  const { isTutorialMode, currentStep, nextStep, prevStep, endTutorial } =
-    useTutorial();
+  const {
+    isTutorialMode,
+    currentStep,
+    nextStep,
+    prevStep,
+    endTutorial,
+    setCurrentStepObject,
+  } = useTutorial();
 
   const [popupPosition, setPopupPosition] = useState<{
     top?: string;
@@ -41,7 +47,13 @@ export default function TutorialOverlay({
   const currentStepData = tutorialSteps[stepIndex];
   const currentElementId = currentStepData?.elementId;
 
-  const reposition = () => {
+  useEffect(() => {
+    if (currentStepData) {
+      setCurrentStepObject(currentStepData);
+    }
+  }, [currentStepData, setCurrentStepObject]);
+
+  const reposition = useCallback(() => {
     if (!isTutorialMode) return;
     if (!currentStepData) return;
 
@@ -83,7 +95,7 @@ export default function TutorialOverlay({
         left: currentStepData.position.left,
       });
     }
-  };
+  }, [isTutorialMode, currentStepData, currentElementId, popupRef]);
 
   useEffect(() => {
     reposition();
@@ -110,7 +122,13 @@ export default function TutorialOverlay({
       if (elObserver && el) elObserver.disconnect();
       if (popupObserver && popup) popupObserver.disconnect();
     };
-  }, [isTutorialMode, currentStep, tutorialSteps, currentElementId]);
+  }, [
+    isTutorialMode,
+    currentStep,
+    tutorialSteps,
+    currentElementId,
+    reposition,
+  ]);
 
   if (!isTutorialMode || tutorialSteps.length === 0 || !currentStepData) {
     return null;

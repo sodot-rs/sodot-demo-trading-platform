@@ -5,6 +5,7 @@ import Navbar from "@/components/layout/Navbar";
 import { AuthProvider } from "@/components/context/AuthContext";
 import { TutorialProvider } from "@/components/context/TutorialContext";
 import AppTutorialOverlay from "@/components/layout/AppTutorialOverlay";
+import SessionTimeoutModal from "@/components/shared/SessionTimeoutModalWrapper";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -40,6 +41,7 @@ export default function RootLayout({
             <Navbar />
             <AppTutorialOverlay />
             {children}
+            <SessionTimeoutModal />
           </AuthProvider>
         </TutorialProvider>
       </body>

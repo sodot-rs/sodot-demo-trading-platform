@@ -8,15 +8,18 @@
 //! The API endpoints and request/response structures may be partial and not fully reflect the actual API as we only implemented the functionallity we needed for the demo backend.
 //!
 
+use crate::api_client::models::KeygenResponse;
 use crate::errors::VertexSdkError;
-use crate::types::{APIKey, KeyIdent, Message, ResourceName, SystemRole, UUID};
+use crate::types::{
+    APIKey, AlgorithmTypes, KeyIdent, KeygenId, Message, ResourceName, SystemRole, UUID,
+};
 use anyhow::Result;
 use http::uri::Authority;
 use models::{
     AttachPolicyToKeyRequest, CreateClusterRequest, CreateRoomRequest, CreateRoomResponse,
-    CreateUserWithCustomRolesRequest, CreateUserWithCustomRolesResponse,
-    GetPersistentKeygenIdResponse, HmacImportKeyRequest, HmacSignMsgRequest, HmacSignResponse,
-    InsertVertexRequest, ListClustersResponse, ListVerticesResponse,
+    CreateUserWithCustomRolesRequest, CreateUserWithCustomRolesResponse, Ed25519SignRequest,
+    GetPersistentKeygenIdResponse, HmacImportKeyRequest, HmacSignRequest, InsertVertexRequest,
+    KeygenRequest, ListClustersResponse, ListVerticesResponse, SignRequest, SignResponse,
 };
 use reqwest::{
     header::{HeaderMap, HeaderValue},
@@ -44,17 +47,38 @@ pub struct VertexApiClient {
     api_key: Option<String>,
 }
 
+pub type SignerType = AlgorithmTypes;
+
+impl SignerType {
+    fn endpoint_path(&self) -> &'static str {
+        match self {
+            Self::HmacSha256 => "/hmac-sha256/sign",
+            Self::Ed25519 => "/ed25519/sign",
+        }
+    }
+
+    fn algorithm_name(&self) -> &'static str {
+        match self {
+            Self::HmacSha256 => "HMAC-SHA256",
+            Self::Ed25519 => "Ed25519",
+        }
+    }
+}
+
 impl VertexApiClient {
     pub fn new(base_url: impl Display) -> Result<Self, VertexSdkError> {
         let base_url_str = base_url.to_string();
-        let authority = Authority::try_from(base_url_str)
-            .map_err(|e| VertexSdkError::InvalidHostAddressError(e, base_url.to_string()))?;
+        let parsed_url = match Url::parse(&base_url_str) {
+            Ok(url) if !url.scheme().is_empty() => url,
+            _ => Url::parse(&format!("{DEFAULT_VERTEX_SCHEME}://{base_url_str}"))?,
+        };
 
-        let base_url = format!("{DEFAULT_VERTEX_SCHEME}://{authority}");
+        let _ = Authority::try_from(parsed_url.host_str().unwrap_or(""))
+            .map_err(|e| VertexSdkError::InvalidHostAddressError(e, base_url_str))?;
 
         Ok(VertexApiClient {
             http_client: Client::new(),
-            base_url: Url::parse(&base_url)?,
+            base_url: parsed_url,
             api_key: None,
         })
     }
@@ -167,28 +191,28 @@ impl VertexApiClient {
     }
 
     #[tracing::instrument(skip(self), err)]
-    pub async fn hmac_sign_message(
+    pub async fn sign_message(
         &self,
+        signer_type: SignerType,
         key_ident: KeyIdent,
         message: Message,
         room_uuid: UUID,
     ) -> Result<Vec<u8>, VertexSdkError> {
-        let endpoint_path = "/hmac-sha256/sign";
-
-        let response: HmacSignResponse = self
-            .post(
-                endpoint_path,
-                &HmacSignMsgRequest {
-                    key_ident,
-                    room_uuid,
-                    message,
-                },
-            )
-            .await?
-            .ok_or(VertexSdkError::ApiResponseParseError(
-                "HMAC signing response is empty with status code 200 which shouldn't happen"
-                    .to_string(),
-            ))?;
+        let endpoint_path = signer_type.endpoint_path();
+        let response: SignResponse = match signer_type {
+            SignerType::HmacSha256 => {
+                let request = HmacSignRequest::new(key_ident, room_uuid, message);
+                self.post(endpoint_path, &request).await?
+            }
+            SignerType::Ed25519 => {
+                let request = Ed25519SignRequest::new(key_ident, room_uuid, message);
+                self.post(endpoint_path, &request).await?
+            }
+        }
+        .ok_or(VertexSdkError::ApiResponseParseError(format!(
+            "{} signing response is empty with status code 200 which shouldn't happen",
+            signer_type.algorithm_name()
+        )))?;
 
         Ok(response.signature)
     }
@@ -212,6 +236,67 @@ impl VertexApiClient {
         )
         .await?;
         Ok(())
+    }
+
+    #[tracing::instrument(skip(self), err)]
+    pub async fn ed25519_keygen(
+        &self,
+        room_uuid: UUID,
+        num_parties: NonZeroU16,
+        threshold: NonZeroU16,
+        cluster_name: ResourceName,
+        key_name: ResourceName,
+    ) -> Result<KeygenId, VertexSdkError> {
+        let response: KeygenResponse = self
+            .post(
+                "/cluster/ed25519/keygen",
+                &KeygenRequest {
+                    room_uuid,
+                    key_name,
+                    num_parties,
+                    threshold,
+                    cluster_name,
+                },
+            )
+            .await?
+            .ok_or(VertexSdkError::ApiResponseParseError(
+                "Ed25519 keygen response is empty".to_string(),
+            ))?;
+        println!("Response: {:?}", response);
+        if let Some(key_id) = response.key_id {
+            Ok(KeygenId::from(key_id))
+        } else {
+            Err(VertexSdkError::ApiResponseParseError(
+                "Keygen response does not contain key_id".to_string(),
+            ))
+        }
+    }
+
+    #[tracing::instrument(skip(self), err)]
+    pub async fn ed25519_derive_pubkey(
+        &self,
+        key_name: ResourceName,
+        derivation_path: Vec<u32>,
+    ) -> Result<String, VertexSdkError> {
+        let response: serde_json::Value = self
+            .post(
+                "/ed25519/derive-pubkey",
+                &models::DerivePubkeyRequest {
+                    key_name,
+                    derivation_path,
+                },
+            )
+            .await?
+            .ok_or(VertexSdkError::ApiResponseParseError(
+                "Ed25519 derive pubkey response is empty".to_string(),
+            ))?;
+
+        response["pubkey"]
+            .as_str()
+            .ok_or(VertexSdkError::ApiResponseParseError(
+                "Missing pubkey field in response".to_string(),
+            ))
+            .map(|s| s.to_string())
     }
 
     #[tracing::instrument(skip(self), err)]

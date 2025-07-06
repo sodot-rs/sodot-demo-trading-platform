@@ -11,6 +11,7 @@ import {
   ApiError,
 } from "@/lib/api";
 import { debounce } from "lodash";
+import { isSessionClosedError } from "@/lib/utils";
 
 enum Order {
   Buy = "buy",
@@ -186,7 +187,8 @@ function OrderFormSection({
 }
 
 export default function BuySellTab() {
-  const { apiKeyId, getUserBalance } = useAuthContext();
+  const { apiKeyId, getUserBalance, connectionId, setSessionTimedOut } =
+    useAuthContext();
 
   const [mode, setMode] = useState<Mode>(Order.Buy);
   const [error, setError] = useState<ApiError | null>(null);
@@ -247,16 +249,25 @@ export default function BuySellTab() {
           }
         } catch (err: any) {
           const msg = err.err_msg || err.message || String(err);
-          if (currentMode === Order.Buy) {
-            setBuyEstimate(`Error: ${msg}`);
+          if (isSessionClosedError(msg)) {
+            setSessionTimedOut(true);
+            if (currentMode === Order.Buy) {
+              setBuyEstimate("Session closed. Please log in again.");
+            } else {
+              setSellEstimate("Session closed. Please log in again.");
+            }
           } else {
-            setSellEstimate(`Error: ${msg}`);
+            if (currentMode === Order.Buy) {
+              setBuyEstimate(`Error: ${msg}`);
+            } else {
+              setSellEstimate(`Error: ${msg}`);
+            }
           }
         } finally {
           setIsLoadingEstimate(false);
         }
       }, 750),
-    []
+    [setSessionTimedOut]
   );
 
   useEffect(() => {
@@ -278,7 +289,7 @@ export default function BuySellTab() {
     setError(null);
     setSuccessMessage(null);
 
-    if (!apiKeyId) {
+    if (!apiKeyId && !connectionId) {
       setError({ err_msg: "Authentication error. Please log in again." });
       setIsLoading(false);
       return;
@@ -298,6 +309,7 @@ export default function BuySellTab() {
         ? executeBuyOrder
         : executeSellOrder)(
         apiKeyId,
+        connectionId,
         spendAmt,
         currentPair.spend,
         currentPair.receive
@@ -309,18 +321,33 @@ export default function BuySellTab() {
         setSellSpendAmount("");
         setBuyEstimate("");
         setSellEstimate("");
-        await getUserBalance(apiKeyId);
+        if (apiKeyId) {
+          await getUserBalance({ apiKeyId });
+        } else if (connectionId) {
+          await getUserBalance({ connectionId });
+        }
       } else {
-        setError({
-          err_msg: result.message ?? "An unknown error occurred.",
-          err_type: result.title,
-        });
+        if (isSessionClosedError(result.message)) {
+          setSessionTimedOut(true);
+          setError({ err_msg: "Session closed. Please log in again." });
+        } else {
+          setError({
+            err_msg: result.message ?? "An unknown error occurred.",
+            err_type: result.title,
+          });
+        }
       }
     } catch (err: any) {
-      setError({
-        err_msg: err.err_msg || err.message || `An unexpected error occurred.`,
-        err_type: err.err_type,
-      });
+      if (isSessionClosedError(err.message)) {
+        setSessionTimedOut(true);
+        setError({ err_msg: "Session closed. Please log in again." });
+      } else {
+        setError({
+          err_msg:
+            err.err_msg || err.message || `An unexpected error occurred.`,
+          err_type: err.err_type,
+        });
+      }
     } finally {
       setIsLoading(false);
     }

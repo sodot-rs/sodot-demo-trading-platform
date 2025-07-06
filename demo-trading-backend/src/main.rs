@@ -88,10 +88,15 @@ async fn main() -> Result<()> {
         .allow_headers(Any);
 
     let app = Router::new()
-        .route("/import_key", post(handlers::handle_import_key))
+        .route("/hmac/import_secret", post(handlers::handle_import_secret))
         .route("/balance", get(handlers::handle_show_balance))
         .route("/buy", post(handlers::handle_buy))
         .route("/sell", post(handlers::handle_sell))
+        .route("/ed25519/generate_key", post(handlers::handle_generate_key))
+        .route("/ws_login", post(handlers::handle_ws_login))
+        .route("/ws_strategy", post(handlers::handle_ws_trading_strategy))
+        .route("/ws_disconnect", post(handlers::handle_ws_disconnect))
+        .route("/health", get(handlers::handle_health_check))
         .route(
             "/convert/:receive_currency",
             get(handlers::handle_convert_balance),
