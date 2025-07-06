@@ -13,7 +13,6 @@ edition = "2021"
 [workspace.dependencies]
 anyhow = "1.0.86"
 axum = { version = "0.7.1", default-features = false, features = ["http2", "tokio"] }
-derive_more = { version = "1.0.0", features = ["full"] }
 futures-util = "0.3"
 hex = {version = "0.4", features = ["serde"] }
 http = "1"

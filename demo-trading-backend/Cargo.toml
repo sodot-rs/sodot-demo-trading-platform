@@ -1,6 +1,6 @@
 [package]
 name = "demo-trading-backend"
-version = "0.1.0"
+version = "1.2.3"
 edition = "2021"
 
 [dependencies]
@@ -20,3 +20,5 @@ url = { workspace = true }
 thiserror = { workspace = true }
 dotenv = { workspace = true }
 http = { workspace = true }
+futures = "0.3.31"
+serde_qs = "0.15.0"

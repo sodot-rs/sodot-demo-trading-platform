@@ -1,8 +1,8 @@
-use binance_sdk::{BinanceClient, HmacSha256Signer};
+use binance_sdk::{BinanceRestClient, HmacSha256Signer};
 use dotenv::dotenv;
 use std::{env, error::Error};
 
-/// This example demonstrates how to use the Binance SDK to place a market buy and sell order
+/// This example demonstrates how to use the Binance SDK to place a market buy and sell order using the Binance REST API with HMAC.
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -17,7 +17,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let signer = HmacSha256Signer::new(secret_key.as_bytes());
 
     // Create the binance API client with the API key (the identifier, which is not a secret) and a request signer that contains the secret key
-    let client = BinanceClient::new(&api_key, signer, None)?;
+    let client = BinanceRestClient::new(&api_key, signer, None)?;
 
     println!("Fetching account balance...");
     let account = client.get_account_info().await?;
@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     // get the latest price for a btc
     println!("\nFetching latest BTC price...");
-    let btc_price = BinanceClient::<HmacSha256Signer>::get_current_btc_price().await?;
+    let btc_price = BinanceRestClient::<HmacSha256Signer>::get_current_btc_price().await?;
     println!("Latest BTC price: {}", btc_price);
 
     Ok(())

@@ -14,18 +14,76 @@ pub(crate) struct CreateRoomRequest {
 pub(crate) struct CreateRoomResponse {
     pub(crate) room_uuid: UUID,
 }
+pub(crate) trait SignRequest: Serialize {
+    fn new(key_ident: KeyIdent, room_uuid: UUID, message: Message) -> Self;
+}
 
 #[derive(Serialize, Debug)]
-pub(crate) struct HmacSignMsgRequest {
+pub(crate) struct BaseSignRequest {
     #[serde(flatten)]
     pub(crate) key_ident: KeyIdent,
-
     pub(crate) room_uuid: UUID,
+}
+
+#[derive(Serialize, Debug)]
+pub(crate) struct HmacSignRequest {
+    #[serde(flatten)]
+    pub(crate) base: BaseSignRequest,
     pub(crate) message: Message,
 }
 
+impl SignRequest for HmacSignRequest {
+    fn new(key_ident: KeyIdent, room_uuid: UUID, message: Message) -> Self {
+        Self {
+            base: BaseSignRequest {
+                key_ident,
+                room_uuid,
+            },
+            message,
+        }
+    }
+}
+
+#[derive(Serialize, Debug)]
+pub(crate) struct Ed25519SignRequest {
+    #[serde(flatten)]
+    pub(crate) base: BaseSignRequest,
+    pub(crate) msg: Message,
+}
+
+impl SignRequest for Ed25519SignRequest {
+    fn new(key_ident: KeyIdent, room_uuid: UUID, message: Message) -> Self {
+        Self {
+            base: BaseSignRequest {
+                key_ident,
+                room_uuid,
+            },
+            msg: message,
+        }
+    }
+}
+#[derive(Serialize, Debug)]
+pub(crate) struct KeygenRequest {
+    pub(crate) room_uuid: UUID,
+    pub(crate) key_name: ResourceName,
+    pub(crate) num_parties: NonZeroU16,
+    pub(crate) threshold: NonZeroU16,
+    pub(crate) cluster_name: ResourceName,
+}
+
+#[derive(Serialize, Debug, Deserialize)]
+pub(crate) struct KeygenResponse {
+    pub(crate) key_id: Option<String>,
+}
+
+#[derive(Serialize, Debug)]
+pub(crate) struct DerivePubkeyRequest {
+    pub(crate) key_name: ResourceName,
+    pub(crate) derivation_path: Vec<u32>,
+}
+
 #[derive(Deserialize, Debug)]
-pub(crate) struct HmacSignResponse {
+pub(crate) struct SignResponse {
     #[serde(with = "hex::serde")]
     pub(crate) signature: Vec<u8>,
 }

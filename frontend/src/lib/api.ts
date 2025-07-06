@@ -1,5 +1,4 @@
 import { BalanceData } from "./types";
-
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
 export { API_BASE_URL, type ApiError };
 
@@ -8,6 +7,178 @@ interface ApiError {
   err_msg: string;
 }
 
+// WebSocket API Functions
+
+export async function wsLogin(
+  binanceApiKey: string,
+  keyName: string
+): Promise<{
+  success: boolean;
+  connectionId?: string;
+  message?: string;
+  error?: string;
+}> {
+  try {
+    const response = await fetch(`${API_BASE_URL}/ws_login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        binance_api_key: binanceApiKey,
+        key_name: keyName,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorObj = await handleApiError(response);
+      return {
+        success: false,
+        error:
+          errorObj.err_msg || `Failed to login (status ${response.status})`,
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: data.status === "connected",
+      connectionId: data.connection_id,
+      message: data.message,
+    };
+  } catch (e: any) {
+    return {
+      success: false,
+      error: e.message || "Network error during WebSocket login",
+    };
+  }
+}
+
+export async function executeTradingStrategy(
+  connectionId: string,
+  symbol?: string,
+  quantity?: number,
+  waitSeconds?: number
+): Promise<{ success: boolean; results?: any[]; error?: string }> {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/ws_strategy?connection_id=${connectionId}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          symbol,
+          quantity,
+          wait_seconds: waitSeconds,
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const errorObj = await handleApiError(response);
+      return {
+        success: false,
+        error:
+          errorObj.err_msg ||
+          `Failed to execute strategy (status ${response.status})`,
+      };
+    }
+
+    const data = await response.json();
+    console.log("Strategy execution response:", data);
+    return {
+      success: data.status === "completed",
+      results: data.results,
+    };
+  } catch (e: any) {
+    return {
+      success: false,
+      error: e.message || "Network error during strategy execution",
+    };
+  }
+}
+
+export async function wsDisconnect(
+  connectionId: string
+): Promise<{ success: boolean; message?: string }> {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/ws_disconnect?connection_id=${connectionId}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+      }
+    );
+
+    if (!response.ok) {
+      const errorObj = await handleApiError(response);
+      return {
+        success: false,
+        message:
+          errorObj.err_msg ||
+          `Failed to disconnect (status ${response.status})`,
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: data.success,
+      message: data.message,
+    };
+  } catch (e: any) {
+    return {
+      success: false,
+      message: e.message || "Network error during WebSocket disconnect",
+    };
+  }
+}
+
+// REST API functions and utilities
+
+export async function generateEd25519Key(
+  customKeyName?: string
+): Promise<
+  { message: string; keyName: string; publicKeyPem: string } | { error: string }
+> {
+  try {
+    const keygenResponse = await fetch(`${API_BASE_URL}/ed25519/generate_key`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        key_name: customKeyName,
+      }),
+    });
+
+    if (!keygenResponse.ok) {
+      const errorObj = await handleApiError(keygenResponse);
+      return {
+        error:
+          errorObj.err_msg ||
+          `Failed to generate key (status ${keygenResponse.status})`,
+      };
+    }
+
+    const keygenData = await keygenResponse.json();
+
+    return {
+      publicKeyPem: keygenData.pubkey_pem,
+      keyName: keygenData.key_name,
+      message: keygenData.message,
+    };
+  } catch (e: any) {
+    console.error("Error in generateEd25519Key:", e);
+    return { error: e.message || "Network error during key generation" };
+  }
+}
 export function extractPolicyRejectionReason(msg: string): string {
   const marker = "Rule rejected this operation due to:";
   const idx = msg.indexOf(marker);
@@ -45,8 +216,8 @@ async function handleApiError(response: Response): Promise<ApiError> {
       return { err_msg: errData.error };
     }
 
-    if (errData.msg) {
-      return { err_msg: errData.msg };
+    if (errData.msg || errData.message) {
+      return { err_msg: errData.msg || errData.message };
     }
 
     return {
@@ -57,7 +228,7 @@ async function handleApiError(response: Response): Promise<ApiError> {
         response.statusText ||
         `Error ${response.status}`,
     };
-  } catch {
+  } catch (processingError) {
     return { err_msg: response.statusText || `Error ${response.status}` };
   }
 }
@@ -66,7 +237,7 @@ export async function importApiKey(
   apiKey: string,
   secretShares: string[]
 ): Promise<{ apiKeyId: string } | { error: string }> {
-  const url = `${API_BASE_URL}/import_key`;
+  const url = `${API_BASE_URL}/hmac/import_secret`;
 
   try {
     const response = await fetch(url, {
@@ -95,12 +266,18 @@ export async function importApiKey(
   }
 }
 
-export async function fetchUserBalance(apiKeyId: string): Promise<BalanceData> {
-  if (!apiKeyId) {
-    throw new Error("API Key ID is required to fetch balance.");
+export async function fetchUserBalance(
+  apiKeyId: string | null,
+  connectionId: string | null
+): Promise<BalanceData> {
+  if (!apiKeyId && !connectionId) {
+    throw new Error(
+      "API Key ID or ConnectionID is required for bakance fetch."
+    );
   }
-  const url = `${API_BASE_URL}/balance?api_key_id=${apiKeyId}`;
-
+  const url = apiKeyId
+    ? `${API_BASE_URL}/balance?api_key_id=${apiKeyId}`
+    : `${API_BASE_URL}/balance?connection_id=${connectionId!}`;
   try {
     const response = await fetch(url, {
       method: "GET",
@@ -126,13 +303,18 @@ export async function fetchUserBalance(apiKeyId: string): Promise<BalanceData> {
 }
 
 export async function executeBuyOrder(
-  apiKeyId: string,
+  apiKeyId: string | null,
+  connectionId: string | null,
   spendAmount: number,
   spendCurrency: string,
   receiveCurrency: string
 ): Promise<{ success: boolean; message?: string; title?: string }> {
-  if (!apiKeyId) throw new Error("API Key ID is required for buy order.");
-  const url = `${API_BASE_URL}/buy?api_key_id=${encodeURIComponent(apiKeyId)}`;
+  if (!apiKeyId && !connectionId)
+    throw new Error("API Key ID or ConnectionID is required for buy order.");
+
+  const url = apiKeyId
+    ? `${API_BASE_URL}/buy?api_key_id=${apiKeyId}`
+    : `${API_BASE_URL}/buy?connection_id=${connectionId!}`;
 
   try {
     const response = await fetch(url, {
@@ -148,24 +330,39 @@ export async function executeBuyOrder(
       }),
     });
 
-    if (!response.ok) {
-      const errorObj = await handleApiError(response);
-      return {
-        success: false,
-        message: extractPolicyRejectionReason(errorObj.err_msg),
-        title: errorObj.err_type,
-      };
+    const responseJson = await response.json();
+    if (response.ok && responseJson.success) {
+      const successMessage =
+        responseJson?.message || `${receiveCurrency} purchase initiated.`;
+      return { success: true, message: successMessage };
     }
 
-    let successMessage = `${receiveCurrency} purchase initiated.`;
-    try {
-      const data = await response.json();
-      successMessage = data?.message || successMessage;
-    } catch (e) {
-      console.error(e);
+    let errorMessage = "";
+    let errorTitle = "";
+
+    if (responseJson.message) {
+      errorMessage = connectionId
+        ? responseJson.message
+        : extractPolicyRejectionReason(responseJson.message);
+    } else {
+      errorMessage =
+        responseJson.error ||
+        responseJson.err_msg ||
+        responseJson.message ||
+        `Error ${response.status}: ${response.statusText}`;
+
+      errorTitle = responseJson.err_type || responseJson.title || "Error";
+
+      errorMessage = extractPolicyRejectionReason(errorMessage);
     }
-    return { success: true, message: successMessage };
+
+    return {
+      success: false,
+      message: errorMessage,
+      title: errorTitle,
+    };
   } catch (error: any) {
+    console.error("Error executing buy order:", error);
     return {
       success: false,
       message: error.message || "Network error during buy order.",
@@ -174,13 +371,18 @@ export async function executeBuyOrder(
 }
 
 export async function executeSellOrder(
-  apiKeyId: string,
+  apiKeyId: string | null,
+  connectionId: string | null,
   spendAmount: number,
   spendCurrency: string,
   receiveCurrency: string
 ): Promise<{ success: boolean; message?: string; title?: string }> {
-  if (!apiKeyId) throw new Error("API Key ID is required for sell order.");
-  const url = `${API_BASE_URL}/sell?api_key_id=${encodeURIComponent(apiKeyId)}`;
+  if (!apiKeyId && !connectionId)
+    throw new Error("API Key ID or ConnectionID is required for sell order.");
+
+  const url = apiKeyId
+    ? `${API_BASE_URL}/sell?api_key_id=${apiKeyId}`
+    : `${API_BASE_URL}/sell?connection_id=${connectionId!}`;
 
   try {
     const response = await fetch(url, {
@@ -196,23 +398,38 @@ export async function executeSellOrder(
       }),
     });
 
-    if (!response.ok) {
-      const errorObject = await handleApiError(response);
-      return {
-        success: false,
-        message: extractPolicyRejectionReason(errorObject.err_msg),
-        title: errorObject.err_type,
-      };
+    const responseJson = await response.json();
+
+    if (response.ok && responseJson.success) {
+      const successMessage =
+        responseJson?.message || `${spendCurrency} sale initiated.`;
+      return { success: true, message: successMessage };
     }
 
-    let successMessage = `${spendCurrency} sale initiated.`;
-    try {
-      const data = await response.json();
-      successMessage = data?.message || successMessage;
-    } catch (e) {
-      console.error(e);
+    let errorMessage = "";
+    let errorTitle = "";
+
+    if (responseJson.message) {
+      errorMessage = connectionId
+        ? responseJson.message
+        : extractPolicyRejectionReason(responseJson.message);
+    } else {
+      errorMessage =
+        responseJson.error ||
+        responseJson.err_msg ||
+        responseJson.message ||
+        `Error ${response.status}: ${response.statusText}`;
+
+      errorTitle = responseJson.err_type || responseJson.title || "Error";
+
+      errorMessage = extractPolicyRejectionReason(errorMessage);
     }
-    return { success: true, message: successMessage };
+
+    return {
+      success: false,
+      message: errorMessage,
+      title: errorTitle,
+    };
   } catch (error: any) {
     return {
       success: false,

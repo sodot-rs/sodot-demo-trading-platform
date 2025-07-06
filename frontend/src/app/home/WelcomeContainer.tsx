@@ -6,15 +6,23 @@ import BalanceDisplay from "@/components/home/BalanceDisplay";
 import ActionTabsContainer from "@/components/home/ActionTabsContainer";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
 
-export default function WelcomeContainer({ apiKeyId }: { apiKeyId: string }) {
+export default function WelcomeContainer({
+  apiKeyId,
+  connectionId,
+}: {
+  apiKeyId?: string;
+  connectionId?: string;
+}) {
   const { userBalance, isUserBalanceLoading, getUserBalance } =
     useAuthContext();
 
   useEffect(() => {
     if (apiKeyId) {
-      getUserBalance(apiKeyId);
+      getUserBalance({ apiKeyId });
+    } else if (connectionId) {
+      getUserBalance({ connectionId });
     }
-  }, [apiKeyId, getUserBalance]);
+  }, [apiKeyId, connectionId, getUserBalance]);
 
   const TabsLoadingFallback = (
     <div className="w-full max-w-lg mx-auto mt-6 min-h-[250px] flex items-center justify-center">
@@ -29,7 +37,7 @@ export default function WelcomeContainer({ apiKeyId }: { apiKeyId: string }) {
         isLoading={isUserBalanceLoading}
       />
       <Suspense fallback={TabsLoadingFallback}>
-        <ActionTabsContainer />
+        <ActionTabsContainer connectionId={connectionId} />
       </Suspense>
     </div>
   );

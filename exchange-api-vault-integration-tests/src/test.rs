@@ -4,7 +4,9 @@ mod tests {
 
     use exchange_api_vault_client::{
         cluster::Cluster,
-        types::{AdminToken, ClusterUserConfig, HostAddress, Message, SystemRole, User},
+        types::{
+            AdminToken, AlgorithmTypes, ClusterUserConfig, HostAddress, Message, SystemRole, User,
+        },
         vertex::Vertex,
     };
     use tracing::info;
@@ -88,12 +90,26 @@ mod tests {
         // Choose a random key name
         let key_name = Uuid::new_v4().to_string();
         let cluster_key = cluster
-            .import_hmac_key_shares(key_name.into(), splitted_key)
+            .import_hmac_key_shares(key_name.clone().into(), splitted_key)
+            .await?
+            .with_algorithm(AlgorithmTypes::HmacSha256);
+
+        info!("Generating Ed25519 key with name: {}", key_name.clone());
+
+        let key_name = Uuid::new_v4().to_string();
+        let (pubkey_pem, _) = cluster
+            .generate_ed25519_key(key_name.clone().into())
             .await?;
+
+        assert!(!pubkey_pem.is_empty(), "Public key should not be empty");
+        assert!(
+            pubkey_pem.contains("BEGIN PUBLIC KEY"),
+            "PEM format should be correct"
+        );
 
         let message = "message";
 
-        info!("Signing with key name");
+        info!("Signing hmac with key name");
         let signature = cluster.sign(&cluster_key, Message::from(message)).await?;
 
         assert!(!signature.is_empty(), "The signature must not be empty.");
@@ -101,6 +117,20 @@ mod tests {
             signature.len(),
             32,
             "The signature must be exactly 64 bytes long."
+        );
+
+        let message = "test message for ed25519 signing";
+        let msg = Message::from(message);
+
+        info!("Signing message with Ed25519 key");
+        let cluster_key = cluster
+            .create_key_mapping(key_name.into())?
+            .with_algorithm(AlgorithmTypes::Ed25519);
+        let signature = cluster.sign(&cluster_key, msg).await?;
+
+        assert!(
+            !signature.is_empty(),
+            "Ed25519 signature should not be empty"
         );
 
         let policy_name = "limit-half-btc-orders";

@@ -22,7 +22,10 @@ use std::collections::HashMap;
 use std::fmt::{self, Debug};
 use std::num::NonZeroU16;
 use std::str;
+use url::Url;
 use uuid::Uuid;
+
+const DEFAULT_VERTEX_SCHEME: &str = "https";
 
 /// Unique identifier for keys within the system.
 ///
@@ -106,12 +109,16 @@ impl TryFrom<String> for KeyId {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct HostAddress {
     pub(crate) authority: Authority,
+    pub(crate) scheme: Option<String>,
 }
 
 impl HostAddress {
     /// Returns the string representation of the host address.
-    pub fn as_str(&self) -> &str {
-        self.authority.as_str()
+    pub fn as_str(&self) -> String {
+        match &self.scheme {
+            Some(scheme) => format!("{}://{}", scheme, self.authority.as_str()),
+            None => self.authority.as_str().to_string(),
+        }
     }
 }
 
@@ -125,9 +132,18 @@ impl FromStr for HostAddress {
     type Err = VertexSdkError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let base_url_str = s.to_string();
+        let parsed_url = match Url::parse(&base_url_str) {
+            Ok(url) if !url.scheme().is_empty() => url,
+            _ => Url::parse(&format!("{DEFAULT_VERTEX_SCHEME}://{base_url_str}"))?,
+        };
+
         Ok(Self {
-            authority: Authority::from_str(s)
-                .map_err(|_| VertexSdkError::HostAddressParseError(s.to_string()))?,
+            authority: Authority::from_str(parsed_url.host_str().ok_or(
+                VertexSdkError::HostAddressNotFound("Invalid host address".to_string()),
+            )?)
+            .map_err(|_| VertexSdkError::HostAddressParseError(s.to_string()))?,
+            scheme: Some(parsed_url.scheme().to_string()),
         })
     }
 }
@@ -383,6 +399,13 @@ impl UserKey {
 
 /// String type alias for key generation identifiers.
 pub type KeygenId = String;
+pub type PemPublicKey = String;
+
+#[derive(Debug, Clone, Copy)]
+pub enum AlgorithmTypes {
+    HmacSha256,
+    Ed25519,
+}
 
 /// Maps host addresses to user data.
 ///
@@ -417,7 +440,7 @@ impl From<ClusterUserConfig> for HashMap<HostAddress, User> {
 /// Provides a type-safe wrapper around a HashMap for managing key
 /// associations with specific host addresses.
 #[derive(Clone)]
-pub struct ClusterKey(HashMap<HostAddress, KeyIdent>);
+pub struct ClusterKey(HashMap<HostAddress, KeyIdent>, AlgorithmTypes);
 
 impl ClusterKey {
     /// Retrieves the key identifier associated with a specific host address.
@@ -432,11 +455,20 @@ impl ClusterKey {
             .get(host)
             .ok_or_else(|| VertexSdkError::HostAddressNotFound(host.to_string()))
     }
+
+    pub fn get_algorithm(&self) -> AlgorithmTypes {
+        self.1
+    }
+
+    pub fn with_algorithm(mut self, signer_type: AlgorithmTypes) -> Self {
+        self.1 = signer_type;
+        self
+    }
 }
 
 impl From<HashMap<HostAddress, KeyIdent>> for ClusterKey {
     fn from(map: HashMap<HostAddress, KeyIdent>) -> Self {
-        ClusterKey(map)
+        ClusterKey(map, AlgorithmTypes::HmacSha256)
     }
 }
 
@@ -452,7 +484,7 @@ pub struct VerticesMapper(HashMap<HostAddress, User>);
 
 impl VerticesMapper {
     /// Returns a vector of all hostnames in the mapper.
-    pub fn hostnames(&self) -> Vec<&str> {
+    pub fn hostnames(&self) -> Vec<String> {
         self.0.keys().map(|host| host.as_str()).collect()
     }
 }
@@ -492,7 +524,7 @@ pub struct ClusterConfig {
 
 impl ClusterConfig {
     /// Returns a vector of all hostnames in the cluster configuration.
-    pub fn hostnames(&self) -> Vec<&str> {
+    pub fn hostnames(&self) -> Vec<String> {
         self.vertices_mapper.hostnames()
     }
 }

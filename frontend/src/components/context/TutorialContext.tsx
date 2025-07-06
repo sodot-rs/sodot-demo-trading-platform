@@ -1,5 +1,6 @@
 "use client";
 import React, { createContext, useContext, useState } from "react";
+import { TutorialStep } from "../shared/TutorialOverlay";
 
 interface TutorialContextProps {
   isTutorialMode: boolean;
@@ -9,6 +10,8 @@ interface TutorialContextProps {
   endTutorial(): void;
   toggleTutorialMode(startAt?: number): void;
   goToStep(step: number): void;
+  currentStepObject: TutorialStep;
+  setCurrentStepObject(step: TutorialStep): void;
 }
 
 const TutorialContext = createContext<TutorialContextProps | undefined>(
@@ -20,6 +23,11 @@ export const TutorialProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const [isTutorialMode, setIsTutorialMode] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
+  const [currentStepObject, setCurrentStepObject] = useState<TutorialStep>({
+    title: "",
+    description: "",
+    elementId: "",
+  });
 
   const nextStep = () => setCurrentStep((s) => s + 1);
   const prevStep = () => setCurrentStep((s) => Math.max(0, s - 1));
@@ -47,6 +55,8 @@ export const TutorialProvider: React.FC<{ children: React.ReactNode }> = ({
         endTutorial,
         toggleTutorialMode,
         goToStep,
+        currentStepObject,
+        setCurrentStepObject,
       }}
     >
       {children}

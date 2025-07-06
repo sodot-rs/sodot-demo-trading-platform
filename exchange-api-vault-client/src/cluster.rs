@@ -19,10 +19,11 @@ use crate::{
     errors::VertexSdkError,
     types::{
         ClusterConfig, ClusterKey, ClusterUserConfig, HostAddress, KeyIdent, KeygenId, Message,
-        ResourceName, SystemRole, User, UUID,
+        PemPublicKey, ResourceName, SystemRole, User, UUID,
     },
     vertex::Vertex,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 const CLUSTER_SIZE: u16 = 3;
 
@@ -162,6 +163,73 @@ impl Cluster {
         Ok(())
     }
 
+    pub async fn generate_ed25519_key(
+        &self,
+        key_name: ResourceName,
+    ) -> Result<(PemPublicKey, KeygenId), VertexSdkError> {
+        let room_uuid = self._create_room(CLUSTER_SIZE.try_into().unwrap()).await?;
+
+        let num_parties = CLUSTER_SIZE.try_into().unwrap();
+        let threshold: NonZeroU16 = 2u16.try_into().unwrap();
+
+        let keygen_ids = try_join_all(self.vertices.iter().map(|vertex| {
+            let key_name = key_name.clone();
+            let cluster_name = self.cluster_name.clone();
+
+            async move {
+                vertex
+                    .keygen(key_name, num_parties, threshold, cluster_name, room_uuid)
+                    .await
+            }
+        }))
+        .await?;
+
+        let pubkey = self.get_ed25519_pubkey(&key_name).await?;
+
+        Ok((pubkey, keygen_ids[0].clone()))
+    }
+
+    fn pubkey_to_pem(&self, pubkey_hex: &str) -> Result<String, VertexSdkError> {
+        let pubkey_bytes = hex::decode(pubkey_hex)
+            .map_err(|e| VertexSdkError::InvalidInput(format!("Invalid pubkey hex: {}", e)))?;
+
+        let prefix: [u8; 12] = [
+            0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x03, 0x21, 0x00,
+        ];
+
+        let mut der_bytes = Vec::with_capacity(prefix.len() + pubkey_bytes.len());
+        der_bytes.extend_from_slice(&prefix);
+        der_bytes.extend_from_slice(&pubkey_bytes);
+
+        let b64 = STANDARD.encode(&der_bytes);
+        let pem = format!(
+            "-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----",
+            b64.chars()
+                .collect::<Vec<_>>()
+                .chunks(64)
+                .map(|c| c.iter().collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+
+        Ok(pem)
+    }
+
+    pub async fn get_ed25519_pubkey(
+        &self,
+        key_name: &ResourceName,
+    ) -> Result<String, VertexSdkError> {
+        let derivation_path = Vec::<u32>::new();
+
+        let pubkey = self.vertices[0]
+            .derive_pubkey(key_name.clone(), derivation_path)
+            .await?;
+
+        let pem = self.pubkey_to_pem(&pubkey)?;
+
+        Ok(pem)
+    }
+
     pub async fn create_user(
         &mut self,
         user_name: Option<ResourceName>,
@@ -233,11 +301,14 @@ impl Cluster {
         cluster_key: &ClusterKey,
         msg: Message,
     ) -> Result<Vec<u8>, VertexSdkError> {
-        let room_uuid = self._create_room(CLUSTER_SIZE.try_into().unwrap()).await?;
+        let signer_type = cluster_key.get_algorithm();
 
+        let room_uuid = self._create_room(CLUSTER_SIZE.try_into().unwrap()).await?;
         let mut signatures = try_join_all(self.vertices.iter().map(|vertex| async {
             let key_ident = cluster_key.get(&vertex.hostname)?;
-            vertex.sign(key_ident.clone(), msg.clone(), room_uuid).await
+            vertex
+                .sign(signer_type, key_ident.clone(), msg.clone(), room_uuid)
+                .await
         }))
         .await?;
 
@@ -253,6 +324,21 @@ impl Cluster {
         }
 
         Ok(res)
+    }
+
+    pub fn create_key_mapping(&self, key_name: ResourceName) -> Result<ClusterKey, VertexSdkError> {
+        let vertex_to_key = self
+            .vertices
+            .iter()
+            .map(|vertex| {
+                Ok::<_, VertexSdkError>((
+                    vertex.hostname.clone(),
+                    KeyIdent::KeyName(key_name.clone()),
+                ))
+            })
+            .collect::<Result<HashMap<_, _>, _>>()?;
+
+        Ok(vertex_to_key.into())
     }
 
     pub async fn attach_policy_to_cluster_key(

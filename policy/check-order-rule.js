@@ -19,7 +19,10 @@ require('dotenv').config();
 function validateRequiredEnvVars() {
     const requiredEnvVars = [
         'ES256_PRIVATE_HEX',
-        'ES256_PUBLIC'
+        'ES256_PUBLIC',
+        'VERTEX_0_URL',
+        'VERTEX_1_URL',
+        'VERTEX_2_URL'
     ];
 
     const missingEnvVars = [];
@@ -69,8 +72,10 @@ app.get('/public_key', (req, res) => {
 
 async function getVertexPubkeys() {
     let vertexPubkeys = [];
+    const vertexUrls = [process.env.VERTEX_0_URL, process.env.VERTEX_1_URL, process.env.VERTEX_2_URL];
+
     for (let i = 0; i < 3; i++) {
-        const response = await fetch(`https://demo-exchange-vault-${i}.sodot.dev/identity-pubkey`);
+        const response = await fetch(`${vertexUrls[i]}/identity-pubkey`);
         if (response.ok) {
             const data = await response.text();
             vertexPubkeys.push(data);
