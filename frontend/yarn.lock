@@ -115,12 +115,17 @@
   resolved "https://registry.npmjs.org/@hpke/common/-/common-1.7.3.tgz"
   integrity sha512-6wbbjlOPWZb2MnBETFNJRMcnEcB8jXMnjepGUs8412xEQX2Prds1n1yibvaxwUmQiKsHvjkGX+vTlWjqiiSiKw==
 
+"@hpke/common@^1.8.1":
+  version "1.8.1"
+  resolved "https://registry.yarnpkg.com/@hpke/common/-/common-1.8.1.tgz#555fb3c13e92783c8364cf9ea25272a6723e598c"
+  integrity sha512-PSI4QSxH8XDli0TqAsWycVfrLLCM/bBe+hVlJwtuJJiKIvCaFS3CXX/WtRfJceLJye9NHc2J7GvHVCY9B1BEbA==
+
 "@hpke/core@^1.7.2":
-  version "1.7.2"
-  resolved "https://registry.npmjs.org/@hpke/core/-/core-1.7.2.tgz"
-  integrity sha512-WPsy/Wp1oF+47EVfQdXG55TGS+rOKAAZJ4W/4BFnTENGGq/EAJeX1h0ooCarkqWrJsREsrpa4EiIZkz1m8hMOA==
+  version "1.7.5"
+  resolved "https://registry.yarnpkg.com/@hpke/core/-/core-1.7.5.tgz#15f9ee1955ae3643eac703d061ec40921a40fc43"
+  integrity sha512-4xfckZuPaIodeu0HpuTRIdtmajhRHXM/6rjS2N62Ns9aOCkGbbeYRwktqR3bUScuhCwyEBsEQqtIh9f0iLP3WQ==
   dependencies:
-    "@hpke/common" "^1.7.2"
+    "@hpke/common" "^1.8.1"
 
 "@humanfs/core@^0.19.1":
   version "0.19.1"
